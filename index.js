@@ -151,7 +151,7 @@ app.get('/api/bdz/:station/:type', async (req, res) => {
 });
 
 // ============================================================================
-// 2. РАЗПИСАНИЕ ДО ГАРА -> Черпи директно чрез GET от razpisanie.bdz.bg
+// 2. РАЗПИСАНИЕ ДО ГАРА -> Черпи директно от razpisanie.bdz.bg (с поддържане на сесия)
 // ============================================================================
 app.get('/api/bdz-search', async (req, res) => {
   const fromParam = req.query.from || 'Враца';
@@ -174,34 +174,71 @@ app.get('/api/bdz-search', async (req, res) => {
   const targetUrl = `https://razpisanie.bdz.bg/bg/${fromSlug}/${toSlug}/${searchDate}`;
 
   try {
-    const response = await axiosInstance.get(targetUrl);
+    const homeRes = await axiosInstance.get('https://razpisanie.bdz.bg/bg');
+    const cookies = homeRes.headers['set-cookie'] 
+      ? homeRes.headers['set-cookie'].map(c => c.split(';')[0]).join('; ') 
+      : '';
 
-    if (req.query.debug === '1') {
-      return res.send(response.data);
-    }
-
-    const $ = cheerio.load(response.data);
-    const results = [];
-
-    // Извличане на резултатите от таблицата с разписанията
-    $('.schedule-item, .timetable-row, .card.mb-3, table tbody tr').each((_, el) => {
-      const text = $(el).text().replace(/\s+/g, ' ').trim();
-      const times = text.match(/\b\d{2}:\d{2}\b/g);
-      const trainMatch = text.match(/(БВ|ПВ|КПВ|МБВ)\s*\d+/);
-
-      if (times && times.length >= 2) {
-        results.push({
-          train: trainMatch ? trainMatch[0] : 'Влак',
-          departureStation: fromCyr,
-          departureTime: times[0],
-          actualDepartureTime: times[0],
-          arrivalStation: toCyr,
-          arrivalTime: times[1],
-          duration: times[2] || '',
-          delayMinutes: 0
-        });
+    const response = await axiosInstance.get(targetUrl, {
+      headers: {
+        'Cookie': cookies,
+        'Referer': 'https://razpisanie.bdz.bg/bg',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Accept': 'application/json, text/html, */*'
       }
     });
+
+    if (req.query.debug === '1') {
+      return res.send(typeof response.data === 'object' ? JSON.stringify(response.data, null, 2) : response.data);
+    }
+
+    const results = [];
+
+    if (typeof response.data === 'object' && response.data !== null) {
+      const list = response.data.data || response.data.results || response.data.schedules || [];
+      if (Array.isArray(list)) {
+        list.forEach(item => {
+          results.push({
+            train: item.train || item.train_number || 'Влак',
+            departureStation: fromCyr,
+            departureTime: item.departure || item.dep_time || '',
+            actualDepartureTime: item.departure || item.dep_time || '',
+            arrivalStation: toCyr,
+            arrivalTime: item.arrival || item.arr_time || '',
+            duration: item.duration || '',
+            delayMinutes: 0
+          });
+        });
+      }
+    }
+
+    if (results.length === 0 && typeof response.data === 'string') {
+      const $ = cheerio.load(response.data);
+      
+      $('.schedule-item, .timetable-row, .card, tr, .list-group-item').each((_, el) => {
+        if ($(el).find('.schedule-item, tr').length > 1) return;
+
+        const text = $(el).text().replace(/\s+/g, ' ').trim();
+        const times = text.match(/\b\d{2}:\d{2}\b/g);
+        const trainMatch = text.match(/(БВ|ПВ|КПВ|МБВ)\s*\d+/);
+
+        if (times && times.length >= 2) {
+          const isDuplicate = results.some(r => r.departureTime === times[0] && r.arrivalTime === times[1]);
+          if (!isDuplicate) {
+            results.push({
+              train: trainMatch ? trainMatch[0] : 'Влак',
+              departureStation: fromCyr,
+              departureTime: times[0],
+              actualDepartureTime: times[0],
+              arrivalStation: toCyr,
+              arrivalTime: times[1],
+              duration: times[2] || '',
+              delayMinutes: 0
+            });
+          }
+        }
+      });
+    }
 
     res.json({
       source: 'razpisanie.bdz.bg',
