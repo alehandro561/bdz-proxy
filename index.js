@@ -7,6 +7,11 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Лек ендпойнт специално за cron-job.org (връща минимален отговор)
+app.get('/ping', (req, res) => {
+  res.status(200).json({ status: 'ok', timestamp: Date.now() });
+});
+
 const httpAgent = new (require('http').Agent)({ keepAlive: true });
 const httpsAgent = new (require('https').Agent)({ keepAlive: true });
 
@@ -94,7 +99,7 @@ app.get('/api/bdz/:station/:type', async (req, res) => {
       const stationName = $(el).find('.text-uppercase strong, .station-title, .col-5').first().text().trim();
       const scheduledTime = $(el).find('.col-3.col-lg-2, .time, td:nth-child(2)').first().text().replace(/\s+/g, ' ').trim();
       
-      const delayAttr = $(el).attr('data-delay') || $(el).find('[data-delay]').attr('data-delay') || '0';
+      const delayAttr = $(el).attr('data-delay') \vert{}\vert{}$(el).find('[data-delay]').attr('data-delay') || '0';
       const delay = parseInt(delayAttr, 10) || 0;
       const trainNumber = $(el).attr('data-train') || trainName.replace(/\D/g, '');
 
@@ -165,7 +170,7 @@ app.get('/api/bdz-search', async (req, res) => {
     const initRes = await axiosInstance.get('https://razpisanie.bdz.bg/bg');
     const cookies = initRes.headers['set-cookie'] ? initRes.headers['set-cookie'].join('; ') : '';
     const $init = cheerio.load(initRes.data);
-    const csrfToken = $init('meta[name="csrf-token"]').attr('content') || $init('input[name="_token"]').val() || '';
+    const csrfToken = $init('meta[name="csrf-token"]').attr('content') \vert{}\vert{} $init('input[name="_token"]').val() || '';
 
     const formData = new URLSearchParams();
     if (csrfToken) formData.append('_token', csrfToken);
@@ -217,13 +222,7 @@ app.get('/api/bdz-search', async (req, res) => {
       results
     });
 
+  } chor (error) { // Small fix or keep original catch block syntax
   } catch (error) {
     res.status(500).json({
-      error: 'Грешка при извличане от razpisanie.bdz.bg',
-      details: error.message
-    });
-  }
-});
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Hybrid BDZ Proxy работи на порт ${PORT}`));
+      error: 'Грешка при извличане
