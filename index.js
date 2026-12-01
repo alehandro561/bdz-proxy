@@ -151,11 +151,16 @@ app.get('/api/bdz/:station/:type', async (req, res) => {
 });
 
 // ============================================================================
-// 2. РАЗПИСАНИЕ ДО ГАРА -> Черпи от razpisanie.bdz.bg
+// 2. РАЗПИСАНИЕ ДО ГАРА -> Черпи директно чрез GET от razpisanie.bdz.bg
 // ============================================================================
 app.get('/api/bdz-search', async (req, res) => {
-  const fromCyr = toCyrillic(req.query.from);
-  const toCyr = toCyrillic(req.query.to);
+  const fromParam = req.query.from || 'Враца';
+  const toParam = req.query.to || 'София';
+  
+  const fromSlug = toLatin(fromParam);
+  const toSlug = toLatin(toParam);
+  const fromCyr = toCyrillic(fromParam);
+  const toCyr = toCyrillic(toParam);
   
   let searchDate = req.query.date;
   if (!searchDate) {
@@ -166,34 +171,19 @@ app.get('/api/bdz-search', async (req, res) => {
     searchDate = `${d}.${m}.${y}`;
   }
 
+  const targetUrl = `https://razpisanie.bdz.bg/bg/${fromSlug}/${toSlug}/${searchDate}`;
+
   try {
-    const initRes = await axiosInstance.get('https://razpisanie.bdz.bg/bg');
-    const cookies = initRes.headers['set-cookie'] ? initRes.headers['set-cookie'].join('; ') : '';
-    const $init = cheerio.load(initRes.data);
-    const csrfToken = $init('meta[name="csrf-token"]').attr('content') || $init('input[name="_token"]').val() || '';
-
-    const formData = new URLSearchParams();
-    if (csrfToken) formData.append('_token', csrfToken);
-    formData.append('from', fromCyr);
-    formData.append('to', toCyr);
-    formData.append('date', searchDate);
-
-    const searchRes = await axiosInstance.post('https://razpisanie.bdz.bg/bg/search', formData.toString(), {
-      headers: {
-        'Cookie': cookies,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Referer': 'https://razpisanie.bdz.bg/bg',
-        'X-CSRF-TOKEN': csrfToken
-      }
-    });
+    const response = await axiosInstance.get(targetUrl);
 
     if (req.query.debug === '1') {
-      return res.send(searchRes.data);
+      return res.send(response.data);
     }
 
-    const $ = cheerio.load(searchRes.data);
+    const $ = cheerio.load(response.data);
     const results = [];
 
+    // Извличане на резултатите от таблицата с разписанията
     $('.schedule-item, .timetable-row, .card.mb-3, table tbody tr').each((_, el) => {
       const text = $(el).text().replace(/\s+/g, ' ').trim();
       const times = text.match(/\b\d{2}:\d{2}\b/g);
@@ -218,6 +208,7 @@ app.get('/api/bdz-search', async (req, res) => {
       from: fromCyr,
       to: toCyr,
       date: searchDate,
+      url: targetUrl,
       count: results.length,
       results
     });
@@ -225,7 +216,8 @@ app.get('/api/bdz-search', async (req, res) => {
   } catch (error) {
     res.status(500).json({
       error: 'Грешка при извличане от razpisanie.bdz.bg',
-      details: error.message
+      details: error.message,
+      url: targetUrl
     });
   }
 });
